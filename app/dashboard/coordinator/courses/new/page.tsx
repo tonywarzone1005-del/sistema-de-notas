@@ -1,5 +1,5 @@
 'use client';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import FlechaAtras from '@/components/FlechaAtras';
 
@@ -37,8 +37,10 @@ export default function NewCourse() {
   });
   const router = useRouter();
 
-  useEffect(() => {
-    fetch('/api/courses/new-options')
+  // Funcion reutilizable para cargar las opciones frescas desde la API
+  const cargarOpciones = useCallback(() => {
+    // cache: 'no-store' evita que el navegador guarde la respuesta
+    fetch('/api/courses/new-options', { cache: 'no-store' })
       .then(r => r.json())
       .then(d => {
         setMaterias(d.materias);
@@ -46,12 +48,21 @@ export default function NewCourse() {
         setProfesores(d.profesores);
       });
 
-    fetch('/api/courses')
+    fetch('/api/courses', { cache: 'no-store' })
       .then(r => r.json())
       .then((cursos: { materia_id: string; periodo_id: string }[]) => {
         if (Array.isArray(cursos)) setCursosExistentes(cursos);
       });
   }, []);
+
+  useEffect(() => {
+    cargarOpciones();
+
+    // Recargar cuando la ventana recupera el foco
+    const onFocus = () => cargarOpciones();
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [cargarOpciones]);
 
   const tramos = Array.from(new Set(materias.map(m => m.tramo))).sort((a, b) => a - b);
   const materiasFiltradas = tramoFiltro === '' ? materias : materias.filter(m => m.tramo === Number(tramoFiltro));
@@ -72,7 +83,7 @@ export default function NewCourse() {
     if (duplicado) {
       setModal({
         open: true,
-        mensaje: 'Ya existe un curso con esa materia en el período seleccionado.',
+        mensaje: 'Ya existe un curso con esa materia en el periodo seleccionado.',
         exito: false,
       });
       return;
@@ -117,9 +128,9 @@ export default function NewCourse() {
       <FlechaAtras label="Volver al panel" />
 
       <div className="mt-4 mb-8">
-        <p className="text-xs uppercase tracking-widest text-blue-400 mb-2">Coordinación Académica</p>
+        <p className="text-xs uppercase tracking-widest text-blue-400 mb-2">Coordinacion Academica</p>
         <h1 className="text-4xl font-bold text-white">Crear Nuevo Curso</h1>
-        <p className="text-gray-400 mt-2">Selecciona la materia, el período y el profesor responsable.</p>
+        <p className="text-gray-400 mt-2">Selecciona la materia, el periodo y el profesor responsable.</p>
       </div>
 
       <form onSubmit={handleSubmit} className="bg-gray-900 border border-gray-800 rounded-2xl p-8 space-y-8 shadow-2xl">
@@ -133,7 +144,7 @@ export default function NewCourse() {
             </div>
             <div>
               <h2 className="text-lg font-semibold text-white">Materia</h2>
-              <p className="text-xs text-gray-500">Elige la asignatura del catálogo</p>
+              <p className="text-xs text-gray-500">Elige la asignatura del catalogo</p>
             </div>
           </div>
 
@@ -169,7 +180,7 @@ export default function NewCourse() {
             <div className="mt-4 bg-blue-900/20 border border-blue-700/50 rounded-lg p-4">
               <div className="grid grid-cols-3 gap-4 text-sm">
                 <div>
-                  <p className="text-xs text-blue-300 uppercase tracking-wider mb-1">Código</p>
+                  <p className="text-xs text-blue-300 uppercase tracking-wider mb-1">Codigo</p>
                   <p className="font-mono font-bold text-white">{selectedMateria.codigo}</p>
                 </div>
                 <div className="col-span-2">
@@ -187,7 +198,7 @@ export default function NewCourse() {
 
         <div className="border-t border-gray-800"></div>
 
-        {/* Asignación */}
+        {/* Asignacion */}
         <div>
           <div className="flex items-center gap-3 mb-5">
             <div className="bg-purple-600/20 w-10 h-10 rounded-lg flex items-center justify-center">
@@ -196,21 +207,21 @@ export default function NewCourse() {
               </svg>
             </div>
             <div>
-              <h2 className="text-lg font-semibold text-white">Asignación</h2>
-              <p className="text-xs text-gray-500">Período académico y profesor responsable</p>
+              <h2 className="text-lg font-semibold text-white">Asignacion</h2>
+              <p className="text-xs text-gray-500">Periodo academico y profesor responsable</p>
             </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm mb-2 text-gray-300">Período</label>
+              <label className="block text-sm mb-2 text-gray-300">Periodo</label>
               <select
                 value={form.periodoId}
                 onChange={e => setForm({ ...form, periodoId: e.target.value })}
                 className="w-full p-3 bg-gray-800 rounded-lg border border-gray-700 focus:border-purple-500 focus:outline-none"
                 required
               >
-                <option value="">Selecciona un período</option>
+                <option value="">Selecciona un periodo</option>
                 {periodos.map(p => <option key={p.id} value={p.id}>{p.nombre}</option>)}
               </select>
             </div>
@@ -239,7 +250,7 @@ export default function NewCourse() {
             </svg>
             <div>
               <p className="font-semibold text-sm">Curso duplicado</p>
-              <p className="text-xs mt-1">Ya existe un curso con esa materia en el período seleccionado.</p>
+              <p className="text-xs mt-1">Ya existe un curso con esa materia en el periodo seleccionado.</p>
             </div>
           </div>
         )}
@@ -267,7 +278,7 @@ export default function NewCourse() {
         </div>
       </form>
 
-      {/* Modal de búsqueda de profesor */}
+      {/* Modal de busqueda de profesor */}
       {modalProfesor && (
         <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
           <div className="bg-gray-800 border border-gray-600 rounded-lg max-w-lg w-full shadow-2xl max-h-[80vh] flex flex-col">
@@ -333,7 +344,7 @@ export default function NewCourse() {
         </div>
       )}
 
-      {/* Modal de éxito/error */}
+      {/* Modal de exito/error */}
       {modal.open && (
         <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50">
           <div className="bg-gray-800 border border-gray-600 rounded-lg p-6 max-w-md w-full shadow-2xl">
@@ -348,7 +359,7 @@ export default function NewCourse() {
                 </svg>
               )}
               <h3 className={`text-xl font-bold ${modal.exito ? 'text-green-400' : 'text-red-400'}`}>
-                {modal.exito ? 'Éxito' : 'Atención'}
+                {modal.exito ? 'Exito' : 'Atencion'}
               </h3>
             </div>
             <p className="text-gray-300 mb-6">{modal.mensaje}</p>

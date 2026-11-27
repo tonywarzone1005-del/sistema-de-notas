@@ -2,6 +2,7 @@ import { sql } from '@/lib/db';
 import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
+import { revalidatePath } from 'next/cache';
 
 interface GradeRow {
   inscripcionId: string;
@@ -20,7 +21,7 @@ export async function PUT(req: Request, { params }: { params: { id: string } }) 
   try {
     data = await req.json();
   } catch {
-    return NextResponse.json({ error: 'JSON inválido' }, { status: 400 });
+    return NextResponse.json({ error: 'JSON invalido' }, { status: 400 });
   }
 
   if (!Array.isArray(data)) {
@@ -43,7 +44,7 @@ export async function PUT(req: Request, { params }: { params: { id: string } }) 
           const nota = rawNota !== null && rawNota !== undefined ? parseFloat(String(rawNota)) : null;
 
           if (nota !== null && (isNaN(nota) || nota < 0 || nota > 20)) {
-            return NextResponse.json({ error: `Nota inválida para plan ${planId}: ${rawNota}` }, { status: 400 });
+            return NextResponse.json({ error: `Nota invalida para plan ${planId}: ${rawNota}` }, { status: 400 });
           }
 
           await sql`
@@ -76,6 +77,12 @@ export async function PUT(req: Request, { params }: { params: { id: string } }) 
 
       await sql`UPDATE inscripcion SET nota_final = ${notaFinal} WHERE id = ${inscripcionId}`;
     }
+
+    // FIX: invalidar todas las vistas que muestran estas notas.
+    revalidatePath(`/dashboard/professor/courses/${courseId}`);
+    revalidatePath(`/dashboard/student`);
+    revalidatePath(`/dashboard/student/courses/${courseId}`);
+    revalidatePath(`/api/courses/${courseId}/acta`);
 
     return NextResponse.json({ success: true });
   } catch {

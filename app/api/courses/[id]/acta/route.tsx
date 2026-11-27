@@ -3,6 +3,10 @@ import { renderToStream } from '@react-pdf/renderer';
 import { ActaPDF } from '@/lib/acta-pdf';
 import { NextRequest } from 'next/server';
 
+// FIX: evitar que Next.js cachee el PDF.
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
+
 interface ActaEstudiante {
   nombre: string;
   cedula: string;
@@ -23,9 +27,16 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   `;
   if (!course) return new Response('Curso no encontrado', { status: 404 });
 
+  // Traemos tambien el porcentaje de cada evaluacion para recalcular la nota final al vuelo.
   const { rows: students } = await sql`
     SELECT e.nombre, e.cedula, i.asistencia, i.nota_final,
-           json_agg(json_build_object('nombre', pe.nombre, 'nota', ev.nota) ORDER BY pe.orden) as notas
+           json_agg(
+             json_build_object(
+               'nombre', pe.nombre,
+               'nota', ev.nota,
+               'porcentaje', pe.porcentaje
+             ) ORDER BY pe.orden
+           ) as notas
     FROM inscripcion i
     JOIN estudiante e ON i.estudiante_id = e.id
     LEFT JOIN evaluacion ev ON ev.inscripcion_id = i.id
@@ -35,13 +46,28 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     ORDER BY e.nombre
   `;
 
-  const estudiantes: ActaEstudiante[] = students.map((s: Record<string, unknown>) => ({
-    nombre: s.nombre as string,
-    cedula: s.cedula as string,
-    asistencia: s.asistencia as number,
-    notas: (s.notas as ActaEstudiante['notas']) || [],
-    notaFinal: s.nota_final as number | null,
-  }));
+  const estudiantes: ActaEstudiante[] = students.map((s: Record<string, unknown>) => {
+    const asistencia = (s.asistencia as number) ?? 0;
+    const notasRaw = (s.notas as { nombre: string; nota: number | null; porcentaje: number }[]) || [];
+
+    let notaFinal: number | null = null;
+    if (asistencia < 75) {
+      notaFinal = 0.0;
+    } else if (notasRaw.length > 0 && notasRaw.every(n => n.nota !== null && n.nota !== undefined)) {
+      const suma = notasRaw.reduce((acc, n) => acc + (n.nota as number) * (n.porcentaje / 100), 0);
+      notaFinal = parseFloat(suma.toFixed(2));
+    } else {
+      notaFinal = (s.nota_final as number | null) ?? null;
+    }
+
+    return {
+      nombre: s.nombre as string,
+      cedula: s.cedula as string,
+      asistencia,
+      notas: notasRaw.map(n => ({ nombre: n.nombre, nota: n.nota })),
+      notaFinal,
+    };
+  });
 
   const data = {
     curso: course.nombre as string,
@@ -56,6 +82,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     headers: {
       'Content-Type': 'application/pdf',
       'Content-Disposition': `attachment; filename=acta_${course.codigo}.pdf`,
+      'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
     },
   });
 }

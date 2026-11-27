@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import bcrypt from 'bcryptjs';
+import { revalidatePath } from 'next/cache';
 
 export async function PUT(req: Request, { params }: { params: { id: string } }) {
   const session = await getServerSession(authOptions);
@@ -18,7 +19,7 @@ export async function PUT(req: Request, { params }: { params: { id: string } }) 
   const dupEmail = await sql`SELECT id FROM usuario WHERE email = ${email} AND id != ${params.id}`;
   if (dupEmail.rows.length > 0) return NextResponse.json({ error: 'El email ya existe' }, { status: 400 });
   const dupCedula = await sql`SELECT id FROM usuario WHERE cedula = ${cedula} AND id != ${params.id}`;
-  if (dupCedula.rows.length > 0) return NextResponse.json({ error: 'La cédula ya existe' }, { status: 400 });
+  if (dupCedula.rows.length > 0) return NextResponse.json({ error: 'La cedula ya existe' }, { status: 400 });
 
   try {
     if (password) {
@@ -30,6 +31,12 @@ export async function PUT(req: Request, { params }: { params: { id: string } }) 
 
     if (user.rol === 'ESTUDIANTE') {
       await sql`UPDATE estudiante SET nombre = ${nombre}, cedula = ${cedula}, apellido = ${apellido || ''} WHERE usuario_id = ${params.id}`;
+    }
+
+    // FIX: invalidar paginas que muestran datos del usuario
+    revalidatePath('/dashboard/coordinator/users');
+    if (user.rol === 'PROFESOR') {
+      revalidatePath('/dashboard/coordinator/courses/new');
     }
 
     return NextResponse.json({ success: true });
@@ -56,13 +63,12 @@ export async function DELETE(req: Request, { params }: { params: { id: string } 
     if (user.rol === 'ESTUDIANTE') {
       const { rows: [est] } = await sql`SELECT id FROM estudiante WHERE usuario_id = ${params.id}`;
       if (est) {
-        // Verificar si tiene inscripciones activas
         const { rows: inscripciones } = await sql`
           SELECT id FROM inscripcion WHERE estudiante_id = ${est.id} LIMIT 1
         `;
         if (inscripciones.length > 0) {
           return NextResponse.json(
-            { error: 'No se puede eliminar: el estudiante está inscrito en uno o más cursos. Remuévelo primero de los cursos.' },
+            { error: 'No se puede eliminar: el estudiante esta inscrito en uno o mas cursos. Remuevelo primero de los cursos.' },
             { status: 400 }
           );
         }
@@ -85,6 +91,13 @@ export async function DELETE(req: Request, { params }: { params: { id: string } 
     }
 
     await sql`DELETE FROM usuario WHERE id = ${params.id}`;
+
+    // FIX: invalidar paginas que listan usuarios y el selector de profesores
+    revalidatePath('/dashboard/coordinator/users');
+    if (user.rol === 'PROFESOR') {
+      revalidatePath('/dashboard/coordinator/courses/new');
+    }
+
     return NextResponse.json({ success: true });
   } catch (err) {
     console.error('Error al eliminar usuario:', err);
